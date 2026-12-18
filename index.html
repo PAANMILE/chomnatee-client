@@ -9,6 +9,8 @@
   <link rel="icon" href="/favicon.ico?v=2" sizes="any">
   <link rel="icon" type="image/png" sizes="48x48" href="favicon-48.png?v=2">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+Thai:wght@600;700&family=Sarabun:wght@400;600;700&display=swap">
   <style>
 /* ===== ธีมร่วม (Client + Admin ใช้ชุดเดียวกัน) ===== */
@@ -373,26 +375,17 @@ textarea{min-height:110px;resize:vertical}
   <script>
     const THAI_MONTHS = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
     const QR_IMAGE_URL = 'qr.jpg?v=1';   // รูป QR พร้อมเพย์ (ไฟล์ qr.jpg ใน repo) — เปลี่ยนรูปแล้วให้เพิ่มเลข v
-    const PENDING_FB = 'รอระบุชื่อ Facebook';
-
     /* ===== ตั้งค่าเมื่อนำหน้านี้ไปฝากที่ GitHub Pages / โดเมนของตัวเอง =====
-       ใส่ลิงก์ Web App (ลงท้าย /exec) ของโปรเจกต์ฝั่งลูกค้า
-       ถ้าเปิดผ่าน Apps Script โดยตรง ไม่ต้องใส่ก็ได้ (ระบบใช้ google.script.run ให้เอง) */
+       ใส่ลิงก์ Web App (ลงท้าย /exec) ของโปรเจกต์ฝั่งลูกค้า */
     const API_URL = 'https://script.google.com/macros/s/AKfycbzHlv2ae2z_TCFlBjD3trpXVsfa4WUNtCHrODy0fH5NjlZ9t12l-ZwOpJ2UrQMorx8okA/exec';
 
-    // server().withSuccessHandler(fn).withFailureHandler(fn).ชื่อฟังก์ชัน(...) — ใช้ได้ทั้งใน Apps Script และนอก Apps Script
+    // server().withSuccessHandler(fn).withFailureHandler(fn).ชื่อฟังก์ชัน(...) — เรียก API ผ่าน fetch(API_URL)
     function server(ok, fail) {
       return new Proxy({}, {
         get(_, name) {
           if (name === 'withSuccessHandler') return h => server(h, fail);
           if (name === 'withFailureHandler') return h => server(ok, h);
           return (...args) => {
-            if (window.google && google.script && google.script.run) {
-              let r = google.script.run;
-              if (ok) r = r.withSuccessHandler(ok);
-              if (fail) r = r.withFailureHandler(fail);
-              return r[name](...args);
-            }
             fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ fn: name, args }) })
               .then(res => res.json())
               .then(j => { if (j.ok) { if (ok) ok(j.result); } else if (fail) fail(new Error(j.error)); })
