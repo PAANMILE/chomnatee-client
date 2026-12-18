@@ -542,7 +542,17 @@ textarea{min-height:110px;resize:vertical}
       $('timeUnknown').checked = false;
       toggleTimeUnknown();
       const y = $('wheelYearBE');
-      y.onfocus = y.onpointerdown = () => { if (!y.value) y.value = nowBE - 40; };
+      y.onfocus = y.onpointerdown = () => { if (!y.value) { y.value = nowBE - 40; fitBirthDays(); } };
+      $('wheelMonth').onchange = y.onchange = fitBirthDays;
+    }
+    // ช่อง "วัน" ของวันเกิดมีเท่าจำนวนวันจริงของเดือน/ปีที่เลือก (ก.พ. 28/29 วัน) — เลือกวันที่ไม่มีจริงไม่ได้
+    function fitBirthDays() {
+      const dayEl = $('wheelDay'), mo = Number($('wheelMonth').value), yBE = Number($('wheelYearBE').value);
+      const max = !mo ? 31 : (!yBE && mo === 2 ? 29 : new Date(yBE - 543, mo, 0).getDate());
+      const keep = dayEl.value;
+      while (dayEl.options.length - 1 > max) dayEl.remove(dayEl.options.length - 1);
+      for (let d = dayEl.options.length; d <= max; d++) dayEl.add(new Option(String(d).padStart(2, '0'), d));
+      dayEl.value = Number(keep) <= max ? keep : '';   // วันที่เลือกไว้เกินเดือนใหม่ → ให้เลือกใหม่
     }
     function toggleTimeUnknown() {
       const off = $('timeUnknown').checked;
