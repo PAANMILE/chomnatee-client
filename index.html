@@ -77,7 +77,8 @@ input,select,textarea{font:400 1.05rem Sarabun,sans-serif;color:var(--text-main)
   border-radius:12px;color-scheme:dark;width:100%;padding:13px 12px;min-height:54px}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--gold-light);box-shadow:0 0 0 3px rgba(233,189,85,.25)}
 input::placeholder,textarea::placeholder{color:#a8916f}
-input.invalid{border-color:var(--closed-border);box-shadow:0 0 0 3px rgba(224,102,102,.25)}
+input.invalid,textarea.invalid{border-color:var(--closed-border);box-shadow:0 0 0 3px rgba(224,102,102,.25)}
+.pick-col select.invalid{box-shadow:inset 0 0 0 2px var(--closed-border);background:rgba(224,102,102,.14)}
 
 /* ป้าย / pill */
 .pill{display:inline-block;padding:4px 14px;border-radius:999px;border:1px solid var(--gold);background:rgba(233,189,85,.12);color:var(--gold-light);font-weight:700}
@@ -533,7 +534,7 @@ textarea{min-height:110px;resize:vertical}
         list.forEach(([v, t]) => el.add(new Option(t, v)));
       };
       const nums = (a, n) => Array.from({ length: n }, (_, i) => [a + i, String(a + i).padStart(2, '0')]);
-      const nowBE = Number((state.todayStr || '2027').slice(0, 4)) + 543;
+      const nowBE = bkkToday()[0] + 543;   // ปีปัจจุบันจริง (ไม่ใช่วันเริ่มรับจอง)
       fill('wheelDay', T('PICK_DAY', 'วัน'), nums(1, 31));
       fill('wheelMonth', T('PICK_MONTH', 'เดือน'), THAI_MONTHS.map((m, i) => [i + 1, m]));
       fill('wheelYearBE', T('PICK_YEAR', 'ปี พ.ศ.'), Array.from({ length: 100 }, (_, i) => [nowBE - i, nowBE - i]));
@@ -541,14 +542,27 @@ textarea{min-height:110px;resize:vertical}
       fill('wheelMinute', T('PICK_MINUTE', 'นาที'), nums(0, 60));
       $('timeUnknown').checked = false;
       toggleTimeUnknown();
+      if (!initPickers.bound) {   // แก้ช่องไหนแล้ว กรอบแดงของช่องนั้นหายไป (ผูกครั้งเดียว)
+        initPickers.bound = true;
+        CANDLE_FIELDS.forEach(id => $(id).addEventListener(id.indexOf('wheel') === 0 ? 'change' : 'input', () => $(id).classList.remove('invalid')));
+        $('timeUnknown').addEventListener('change', () => ['wheelHour', 'wheelMinute'].forEach(id => $(id).classList.remove('invalid')));
+      }
       const y = $('wheelYearBE');
       y.onfocus = y.onpointerdown = () => { if (!y.value) { y.value = nowBE - 40; fitBirthDays(); } };
       $('wheelMonth').onchange = y.onchange = fitBirthDays;
     }
     // ช่อง "วัน" ของวันเกิดมีเท่าจำนวนวันจริงของเดือน/ปีที่เลือก (ก.พ. 28/29 วัน) — เลือกวันที่ไม่มีจริงไม่ได้
+    // วันนี้ตามเวลาไทย [ปี ค.ศ., เดือน, วัน] — วันเกิดเลือกได้ไม่เกินวันนี้ (เด็กแรกเกิดเลือกได้)
+    function bkkToday() { const d = new Date(Date.now() + 7 * 3600000); return [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()]; }
     function fitBirthDays() {
-      const dayEl = $('wheelDay'), mo = Number($('wheelMonth').value), yBE = Number($('wheelYearBE').value);
-      const max = !mo ? 31 : (!yBE && mo === 2 ? 29 : new Date(yBE - 543, mo, 0).getDate());
+      const [ty, tm, td] = bkkToday(), yBE = Number($('wheelYearBE').value), thisYear = yBE === ty + 543;
+      const moEl = $('wheelMonth'), keepMo = moEl.value, maxMo = thisYear ? tm : 12;   // ปีนี้: เดือนไม่เกินเดือนนี้
+      while (moEl.options.length - 1 > maxMo) moEl.remove(moEl.options.length - 1);
+      for (let m = moEl.options.length; m <= maxMo; m++) moEl.add(new Option(THAI_MONTHS[m - 1], m));
+      moEl.value = Number(keepMo) <= maxMo ? keepMo : '';
+      const dayEl = $('wheelDay'), mo = Number(moEl.value);
+      let max = !mo ? 31 : (!yBE && mo === 2 ? 29 : new Date(yBE - 543, mo, 0).getDate());
+      if (thisYear && mo === tm) max = Math.min(max, td);   // เดือนนี้: วันไม่เกินวันนี้
       const keep = dayEl.value;
       while (dayEl.options.length - 1 > max) dayEl.remove(dayEl.options.length - 1);
       for (let d = dayEl.options.length; d <= max; d++) dayEl.add(new Option(String(d).padStart(2, '0'), d));
@@ -574,6 +588,7 @@ textarea{min-height:110px;resize:vertical}
       state.selectedDateStr = '';
       clearSlip();
       ['paymentFbInput', 'paymentPhoneInput', 'candleFirstName', 'candleLastName', 'candleWish'].forEach(id => { $(id).value = ''; $(id).classList.remove('invalid'); });
+      clearCandleInvalid();
       initPickers();
       $('daySlotsCard').classList.add('hidden');
     }
@@ -584,7 +599,26 @@ textarea{min-height:110px;resize:vertical}
       setView('viewTarotCalendar');
       const p = (state.todayStr || '2027-01-01').split('-').map(Number);
       state.calYear = p[0]; state.calMonthIndex = p[1] - 1; state.selectedDateStr = '';
-      loadCalendarMonth(state.calYear, state.calMonthIndex);
+      loadCalendarMonth(state.calYear, state.calMonthIndex, '', res => seekOpenMonth(res, state.calYear, state.calMonthIndex, 6));
+    }
+    // เดือนแรกเต็มทุกวัน → เลื่อนไปเดือนแรกที่ยังมีวันว่าง (เฉพาะเดือนที่เปิดรับคิวแล้ว · ถ้าไม่มี อยู่เดือนเดิม)
+    function seekOpenMonth(res, y0, m0, left) {
+      const hasFree = r => r && r.days && r.days.some(d => d.clickable);
+      if (hasFree(res)) return;
+      const step = (y, m, n) => {
+        if (n <= 0) return;
+        if (++m > 11) { m = 0; y++; }
+        const key = `${y}-${m}`;
+        const go = r => {
+          if (state.calYear !== y0 || state.calMonthIndex !== m0 || state.selectedDateStr || $('viewTarotCalendar').classList.contains('hidden')) return;   // ผู้ใช้เปลี่ยนเดือน/วันเองแล้ว
+          state.calendarCache[key] = r;
+          if (hasFree(r)) { state.calYear = y; state.calMonthIndex = m; loadCalendarMonth(y, m); return; }
+          if (r && r.isOpen) step(y, m, n - 1);
+        };
+        if (state.calendarCache[key]) return go(state.calendarCache[key]);
+        server().withSuccessHandler(go).withFailureHandler(() => {}).getMonthCalendarData(y, m);
+      };
+      step(y0, m0, left);
     }
     function openCandleForm() { setView('viewCandleForm'); }
     function backFromPayment() {
@@ -603,7 +637,7 @@ textarea{min-height:110px;resize:vertical}
       $('daySlotsCard').classList.add('hidden');
       loadCalendarMonth(y, m);
     }
-    function loadCalendarMonth(year, monthIndex, reopenDateStr) {
+    function loadCalendarMonth(year, monthIndex, reopenDateStr, onLoaded) {
       setText('monthYearLabel', T('TXT_046', '{{1}} {{2}}', THAI_MONTHS[monthIndex], year + 543));
       const key = `${year}-${monthIndex}`;
       if (state.calendarCache[key]) renderCalendarGrid(state.calendarCache[key]);
@@ -615,6 +649,7 @@ textarea{min-height:110px;resize:vertical}
           if (year !== state.calYear || monthIndex !== state.calMonthIndex) return;
           renderCalendarGrid(res);
           if (reopenDateStr) selectCalendarDay(reopenDateStr);
+          if (onLoaded) onLoaded(res);
         })
         .withFailureHandler(err => { showLoading(false); showToast(T('TXT_047', 'โหลดปฏิทินไม่สำเร็จ: ') + (err && err.message || '')); })
         .getMonthCalendarData(year, monthIndex);
@@ -674,13 +709,23 @@ textarea{min-height:110px;resize:vertical}
     }
 
     /* ================= จุดเทียน ================= */
+    const CANDLE_FIELDS = ['candleFirstName', 'candleLastName', 'wheelDay', 'wheelMonth', 'wheelYearBE', 'wheelHour', 'wheelMinute', 'candleWish'];
+    function clearCandleInvalid() { CANDLE_FIELDS.forEach(id => $(id).classList.remove('invalid')); }
     function handleCandleSubmit() {
       const firstName = $('candleFirstName').value.trim();
       const lastName = $('candleLastName').value.trim();
       const birthDateBE = getFormattedBirthDateBE();
       const birthTime = getFormattedBirthTime();
       const wishDetail = $('candleWish').value.trim();
-      if (!firstName || !lastName || !wishDetail || !birthDateBE || !birthTime) { showToast(T('TXT_054', 'กรุณากรอกข้อมูลให้ครบทุกช่อง')); return; }
+      // ช่องที่ยังไม่กรอก → ขึ้นกรอบแดง แล้วเลื่อนไปช่องแรกที่ขาด
+      const miss = [];
+      if (!firstName) miss.push('candleFirstName');
+      if (!lastName) miss.push('candleLastName');
+      if (!birthDateBE) ['wheelDay', 'wheelMonth', 'wheelYearBE'].forEach(id => { if (!$(id).value) miss.push(id); });
+      if (!birthTime) ['wheelHour', 'wheelMinute'].forEach(id => { if (!$(id).value) miss.push(id); });
+      if (!wishDetail) miss.push('candleWish');
+      CANDLE_FIELDS.forEach(id => $(id).classList.toggle('invalid', miss.indexOf(id) >= 0));
+      if (miss.length) { showToast(T('TXT_054', 'กรุณากรอกข้อมูลให้ครบทุกช่อง')); $(miss[0]).scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       showLoading(true);
       server()
         .withSuccessHandler(res => {
