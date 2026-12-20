@@ -151,6 +151,8 @@ input.invalid,textarea.invalid{border-color:var(--closed-border);box-shadow:0 0 
 .slot-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:60px;padding:12px 14px;border-radius:14px;
   border:1.5px solid var(--green-border);background:var(--green-bg);color:var(--green-text);font:700 1.15rem Sarabun,sans-serif;cursor:pointer;text-align:left}
 .slot-item.booked{border-color:var(--gray-border);background:var(--gray-bg);color:var(--gray-text);cursor:not-allowed}
+.slot-item.held{border-color:var(--yellow-border);background:var(--yellow-bg);color:var(--yellow-text);cursor:not-allowed;opacity:1}
+.held-note{margin-top:4px;padding:10px 12px;border:1px dashed var(--yellow-border);border-radius:12px;color:var(--yellow-text);font-size:1rem;line-height:1.5;white-space:pre-line}
 .slot-tag{font-size:1rem;padding:4px 12px;border-radius:999px;background:rgba(0,0,0,.3);white-space:nowrap}
 
 /* ฟอร์ม */
@@ -682,18 +684,57 @@ textarea{min-height:110px;resize:vertical}
         .withFailureHandler(err => { box.innerHTML = ''; showToast(T('TXT_050', 'โหลดช่วงเวลาไม่สำเร็จ: ') + (err && err.message || '')); })
         .getDaySlotsData(dateStr);
     }
+    // แสดงเฉพาะรอบที่จองได้ และรอบที่มีคนกดถือไว้ (แถบเหลือง "รออีก xx นาที" นับถอยหลัง ครบเวลาแล้วเช็กกับระบบใหม่เอง)
+    // รอบที่ปิด / จองแล้ว / หมดเวลาจอง ไม่แสดง · ถ้าไม่เหลือรอบเลย (รอบหมดระหว่างเปิดดู) → กลับปฏิทินและโหลดสีใหม่
+    let heldTimer = null;
     function renderDaySlots(data) {
+      clearInterval(heldTimer);
       const box = $('slotsListContainer'); box.innerHTML = '';
-      data.slots.forEach(s => {
+      const show = (data.slots || []).filter(s => s.available || s.held);
+      if (!show.length) {
+        showToast(T('DAY_FULL_MSG', 'รอบของวันนี้เต็มแล้ว กรุณาเลือกวันอื่น'));
+        delete state.calendarCache[`${state.calYear}-${state.calMonthIndex}`];
+        state.selectedDateStr = '';
+        showCalendar();
+        loadCalendarMonth(state.calYear, state.calMonthIndex);
+        return;
+      }
+      const skew = (Number(data.nowMs) || Date.now()) - Date.now();   // เวลาเซิร์ฟเวอร์ − เวลาเครื่องลูกค้า
+      const held = [];
+      show.forEach(s => {
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = s.available ? 'slot-item' : 'slot-item booked';
+        btn.className = 'slot-item' + (s.available ? '' : ' held');
         btn.disabled = !s.available;
         btn.innerHTML = `<span>${escapeHtml(T('TXT_051', '{{1}} น.', s.timeSlot))}</span><span class="slot-tag"></span>`;
-        btn.lastChild.textContent = s.available ? T('SLOT_FREE_TEXT', 'ว่าง — กดจอง') : (s.isBooked ? T('SLOT_BOOKED_TEXT', 'จองแล้ว') : T('SLOT_EXPIRED_TEXT', 'หมดเวลาจอง'));
-        if (s.available) btn.onclick = () => handleLockTarotSlot(data.dateStr, s.slotIndex);
+        if (s.available) {
+          btn.lastChild.textContent = T('SLOT_FREE_TEXT', 'ว่าง — กดจอง');
+          btn.onclick = () => handleLockTarotSlot(data.dateStr, s.slotIndex);
+        } else held.push({ tag: btn.lastChild, until: Number(s.holdUntilMs) || 0 });
         box.appendChild(btn);
       });
+      if (!held.length) return;
+      const note = document.createElement('div');
+      note.className = 'held-note';
+      note.textContent = 'ⓘ ' + T('SLOT_HELD_NOTE', '"รออีก xx นาที" คือมีผู้กำลังชำระเงิน\nหากไม่ชำระภายใน {{1}} นาที รอบนั้นจะว่างให้จองได้อีกครั้ง', T('HOLD_MINUTES', '15'));
+      box.appendChild(note);
+      const label = () => held.forEach(h => {
+        const left = Math.ceil((h.until - (Date.now() + skew)) / 60000);
+        h.tag.textContent = T('SLOT_HELD_TEXT', 'รออีก {{1}} นาที', Math.max(1, left));
+      });
+      label();
+      heldTimer = setInterval(() => {
+        if ($('daySlotsCard').classList.contains('hidden') || state.selectedDateStr !== data.dateStr) return clearInterval(heldTimer);
+        label();
+        if (held.some(h => Date.now() + skew >= h.until + 2000)) { clearInterval(heldTimer); refreshDaySlots(data.dateStr); }
+      }, 15000);
+    }
+    // โหลดรอบของวันเดิมใหม่แบบเงียบ ๆ (ไม่ขึ้น "กำลังโหลด") — ใช้ตอนเวลาถือคิวของคนอื่นหมด
+    function refreshDaySlots(dateStr) {
+      server()
+        .withSuccessHandler(res => { if (state.selectedDateStr === dateStr && !$('daySlotsCard').classList.contains('hidden')) renderDaySlots(res); })
+        .withFailureHandler(() => {})
+        .getDaySlotsData(dateStr);
     }
     function handleLockTarotSlot(dateStr, slotIndex) {
       showLoading(true);
