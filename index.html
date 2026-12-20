@@ -281,6 +281,7 @@ textarea{min-height:110px;resize:vertical}
       <div id="daySlotsCard" class="card hidden">
         <div class="top-bar"><button type="button" class="btn btn-back back-btn-label" onclick="showCalendar()">ย้อนกลับ</button></div>
         <h2 id="selectedDateHeading" class="sec-title"></h2>
+        <p id="slotPickSub" class="sub"></p>
         <div id="slotsListContainer" class="slots-list"></div>
       </div>
     </section>
@@ -497,6 +498,7 @@ textarea{min-height:110px;resize:vertical}
       // ปฏิทิน
       setText('calPageTitle', T('TAROT_LABEL', 'ดูดวงออนไลน์'));
       setText('slotSelectSub', T('SLOT_SELECT_SUB', ''));
+      setText('slotPickSub', T('SLOT_PICK_SUB', 'กดเลือกช่วงเวลา'));
       setText('notOpenBanner', T('NOT_OPEN_MSG', 'ยังไม่เปิดรับคิวสำหรับเดือนนี้'));
       ['GREEN', 'YELLOW', 'GRAY', 'CLOSED'].forEach(k => setText('legend' + k[0] + k.slice(1).toLowerCase(), T('LEGEND_' + k, '')));
 
