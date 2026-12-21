@@ -129,6 +129,11 @@ input.invalid,textarea.invalid{border-color:var(--closed-border);box-shadow:0 0 
 
 .important-box{border:1px dashed var(--gold);border-radius:14px;padding:14px;background:var(--bg-soft);font-size:1.05rem}
 #tarotImportantMsg{white-space:pre-line}
+.keep{display:inline-block;max-width:100%}
+.contact-links{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.contact-row{display:flex;align-items:center;gap:12px;color:var(--text-main);text-decoration:none;font-size:1.05rem;min-width:0}
+.contact-row span{overflow-wrap:anywhere}
+.brand-ic{flex:0 0 50px;width:50px;height:50px;object-fit:contain;display:block}
 .important-title{font-weight:700;color:var(--gold-light);margin-bottom:4px;font-size:1.1rem}
 
 .top-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
@@ -251,6 +256,10 @@ textarea{min-height:110px;resize:vertical}
         <div class="important-box">
           <div id="importantMsgTitle" class="important-title"></div>
           <div id="tarotImportantMsg"></div>
+        </div>
+        <div id="contactLinks" class="contact-links hidden">
+          <a id="contactFbRow" class="contact-row hidden" href="#" target="_blank" rel="noopener noreferrer"><img class="brand-ic" src="icon-facebook.png" alt="" width="50" height="50"><span id="contactFbText"></span></a>
+          <a id="contactLineRow" class="contact-row hidden" href="#" target="_blank" rel="noopener noreferrer"><img class="brand-ic" src="icon-line.png" alt="" width="50" height="50"><span id="contactLineText"></span></a>
         </div>
       </div>
     </section>
@@ -437,10 +446,25 @@ textarea{min-height:110px;resize:vertical}
       return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
     // แปลงข้อความหลายบรรทัดเป็นรายการจุด
+    // ตัดบรรทัดเฉพาะที่ช่องว่าง (ไม่ตัดกลางคำ) · "-" ผูกคำหน้า-หลัง, "&" ")" "น." ผูกคำหน้า, "(" ผูกคำหลัง
+    function setKeep(e, text) {
+      e.textContent = '';
+      const units = [];
+      let glueNext = false;
+      String(text || '').replace(/\u200b/g, '').trim().split(/\s+/).filter(Boolean).forEach(t => {
+        const gluePrev = /^([-–&)]|น\.\)?)$/.test(t);
+        if (units.length && (glueNext || gluePrev)) units[units.length - 1] += '\u00a0' + t; else units.push(t);
+        glueNext = /^[-–(]$/.test(t);
+      });
+      units.forEach((u, i) => {
+        if (i) e.append(' ');
+        const sp = document.createElement('span'); sp.className = 'keep'; sp.textContent = u; e.append(sp);
+      });
+    }
     function fillList(id, text) {
       const ul = $(id); ul.innerHTML = '';
       String(text || '').replace(/\u200b/g, '').split('\n').map(s => s.trim()).filter(Boolean).forEach(s => {
-        const li = document.createElement('li'); li.textContent = s; ul.appendChild(li);
+        const li = document.createElement('li'); setKeep(li, s); ul.appendChild(li);
       });
       ul.classList.toggle('hidden', !ul.children.length);
     }
@@ -479,13 +503,13 @@ textarea{min-height:110px;resize:vertical}
       setText('tarotSubInfo', T('TAROT_SUB_INFO', ''));
       setText('tarotPriceText', T('TXT_042', '{{1}} บาท', Number(c.TAROT_PRICE || 199).toLocaleString()));
       fillList('tarotNoteList', c.TAROT_DURATION_NOTE);
-      setText('tarotBadgeText', T('TAROT_BADGE_TEXT', ''));
+      setKeep($('tarotBadgeText'), T('TAROT_BADGE_TEXT', ''));
       $('tarotBadgeText').classList.toggle('hidden', !String(c.TAROT_BADGE_TEXT || '').trim());
 
       setText('candleLabel', T('CANDLE_LABEL', 'จุดเทียนเสริมดวง'));
       setText('candlePriceText', T('TXT_042', '{{1}} บาท', Number(c.CANDLE_PRICE || 399).toLocaleString()));
       fillList('candleNoteList', c.CANDLE_FLOW_NOTE);
-      setText('candleBadgeText', T('CANDLE_BADGE_TEXT', ''));
+      setKeep($('candleBadgeText'), T('CANDLE_BADGE_TEXT', ''));
       $('candleBadgeText').classList.toggle('hidden', !String(c.CANDLE_BADGE_TEXT || '').trim());
       const q = $('candleQueueCountText');
       q.textContent = `${T('CANDLE_QUEUE_PREFIX', 'ขณะนี้มีผู้จองแล้ว')} ${state.candleBookedCount} ${T('CANDLE_QUEUE_SUFFIX', 'คิว')}`;
@@ -493,7 +517,17 @@ textarea{min-height:110px;resize:vertical}
 
       setText('importantMsgTitle', T('IMPORTANT_MSG_TITLE', 'ข้อความสำคัญ'));
       setText('tarotImportantMsg', T('TAROT_IMPORTANT_MSG', ''));
-      $('importantCard').classList.toggle('hidden', !String(c.TAROT_IMPORTANT_MSG || '').trim());
+      // ปุ่ม Facebook (เพจ จาก FB_PAGE_USERNAME) และ LINE ใต้ข้อความสำคัญ · ข้อความว่าง = ไม่แสดงแถวนั้น
+      const fbPage = String(c.FB_PAGE_USERNAME || '').trim(), fbText = String(T('CONTACT_FB_TEXT', '')).trim();
+      const lineUrl = String(c.CONTACT_LINE_URL || '').trim(), lineText = String(T('CONTACT_LINE_TEXT', '')).trim();
+      const showFb = !!(fbPage && fbText && fbText !== '-'), showLine = /^https:\/\//i.test(lineUrl) && !!lineText && lineText !== '-';
+      if (showFb) { $('contactFbRow').href = 'https://www.facebook.com/' + encodeURIComponent(fbPage); setText('contactFbText', fbText); }
+      if (showLine) { $('contactLineRow').href = lineUrl; setText('contactLineText', lineText); }
+      $('contactFbRow').classList.toggle('hidden', !showFb);
+      $('contactLineRow').classList.toggle('hidden', !showLine);
+      $('contactLinks').classList.toggle('hidden', !showFb && !showLine);
+      $('importantCard').classList.toggle('hidden', !String(c.TAROT_IMPORTANT_MSG || '').trim() && !showFb && !showLine);
+      $('importantCard').querySelector('.important-box').classList.toggle('hidden', !String(c.TAROT_IMPORTANT_MSG || '').trim());
 
       // ปฏิทิน
       setText('calPageTitle', T('TAROT_LABEL', 'ดูดวงออนไลน์'));
@@ -601,7 +635,7 @@ textarea{min-height:110px;resize:vertical}
     function openTarotCalendar() {
       showCalendar();
       setView('viewTarotCalendar');
-      const p = (state.todayStr || '2027-01-01').split('-').map(Number);
+      const p = state.todayStr ? state.todayStr.split('-').map(Number) : bkkToday();   // ยังไม่ได้ข้อมูลเซิร์ฟเวอร์ (เปิดจากแคช) → ใช้วันนี้เวลาไทย
       state.calYear = p[0]; state.calMonthIndex = p[1] - 1; state.selectedDateStr = '';
       loadCalendarMonth(state.calYear, state.calMonthIndex, '', res => seekOpenMonth(res, state.calYear, state.calMonthIndex, 6));
     }
@@ -946,6 +980,7 @@ textarea{min-height:110px;resize:vertical}
           state.cfg = data.config || {};
           state.todayStr = data.todayStr || '';
           state.candleBookedCount = data.candleBookedCount || 0;
+          try { localStorage.setItem(BOOT_CACHE_KEY, JSON.stringify({ config: state.cfg, candleBookedCount: state.candleBookedCount })); } catch (e) {}
           applyConfigToUI();
           if (first) initPickers();
         })
@@ -955,7 +990,18 @@ textarea{min-height:110px;resize:vertical}
 
     // ให้ iPhone แสดงผลตอนกด (:active) ได้ทันที
     document.addEventListener('touchstart', function () {}, { passive: true });
-    window.addEventListener('DOMContentLoaded', () => { initPickers(); refreshBootstrap(true); });
+    // เปิดเว็บครั้งถัดไป: แสดงหน้าแรกจาก Config ที่เก็บไว้ในเครื่องทันที แล้วค่อยอัปเดตจากเซิร์ฟเวอร์เงียบ ๆ (ครั้งแรกยังรอโหลดตามเดิม)
+    const BOOT_CACHE_KEY = 'boot_v1';
+    function applyCachedBoot() {
+      try {
+        const b = JSON.parse(localStorage.getItem(BOOT_CACHE_KEY) || 'null');
+        if (!b || !b.config) return false;
+        state.cfg = b.config; state.candleBookedCount = b.candleBookedCount || 0;
+        applyConfigToUI();
+        return true;
+      } catch (e) { return false; }
+    }
+    window.addEventListener('DOMContentLoaded', () => { const cached = applyCachedBoot(); initPickers(); refreshBootstrap(!cached); });
   </script>
   <!-- Cloudflare Web Analytics -->
 <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "165f461b45cc49bda80a11624d581499"}'></script>
